@@ -63,12 +63,25 @@
   .upload-zone {
     border: 1.5px dashed var(--border-strong); border-radius: 6px; padding: 20px 16px;
     text-align: center; cursor: pointer; transition: border-color .15s, background .15s; background: var(--bg);
+    position: relative;
   }
   .upload-zone:hover, .upload-zone.drag-over { border-color: var(--accent); background: var(--accent-light); }
+  .upload-zone.busy { pointer-events: none; cursor: wait; }
+  .upload-zone.busy .upload-icon, .upload-zone.busy .upload-main, .upload-zone.busy .upload-sub { visibility: hidden; }
   .upload-zone input { display: none; }
   .upload-icon { font-size: 22px; margin-bottom: 6px; color: var(--text-muted); }
   .upload-main { font-size: 13px; font-weight: 500; margin-bottom: 3px; }
   .upload-sub { font-size: 11px; color: var(--text-faint); }
+  /* Busy overlay for the file-drop step itself — parsing a large CSV/XLSX
+     can take a noticeable moment with no feedback otherwise. Sits on top of
+     (not instead of) the zone's own content, which is hidden via
+     visibility (not display) so the zone keeps its size. */
+  .upload-busy-overlay {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    gap: 8px; font-family: var(--font); font-size: 12.5px; font-weight: 500; color: var(--accent);
+  }
+  .upload-busy-overlay.visible { display: flex; }
+  .v4c-spinner-dark { border-color: rgba(26,82,118,.25); border-top-color: var(--accent); }
 
   .file-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .file-card {
@@ -378,15 +391,6 @@
   .stats-btn:hover, .filter-btn:hover, .calc-btn:hover, .colors-btn:hover, .share-btn:hover, .export-fig-btn:hover, .reports-btn:hover { border-color: var(--accent); color: var(--accent); }
   .stats-btn.active, .calc-btn.active, .colors-btn.active, .reports-btn.active { background: var(--accent-light); border-color: var(--accent); color: var(--accent); }
   .reports-count-badge { background: var(--accent); color: white; font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 3px; margin-left: 2px; }
-  /* ── Bar-plot data-quality checks: collapsed by default behind this one
-     small toggle, so the detailed list only takes up space when asked for ── */
-  .bar-warn-toggle {
-    display: none; align-items: center; gap: 5px; padding: 4px 10px; background: var(--warn);
-    border: 1px solid #f0d070; border-radius: 5px; font-family: var(--font); font-size: 12px;
-    font-weight: 500; color: var(--warn-text); cursor: pointer; transition: opacity .15s;
-  }
-  .bar-warn-toggle:hover { opacity: .8; }
-  .bar-warn-toggle.has-errors { background: var(--error); border-color: #f5b7b1; color: var(--error-text); }
   .share-btn { margin-left: 8px; }
   .export-fig-btn { margin-left: 8px; }
   .export-fig-btn:disabled { opacity: .35; cursor: not-allowed; }
@@ -521,6 +525,14 @@
   }
   .colors-icon-btn:hover { border-color: var(--accent); color: var(--accent); }
   .colors-icon-btn-wide { width: auto; height: auto; padding: 5px 10px; font-size: 12.5px; font-weight: 500; white-space: nowrap; gap: 5px; }
+
+  .palette-howto-row { padding: 2px 20px 8px; }
+  .palette-howto-link {
+    background: none; border: none; padding: 0; margin: 0; cursor: pointer;
+    font-size: 11.5px; font-weight: 500; color: var(--accent);
+    display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+  }
+  .palette-howto-link:hover { text-decoration: underline; }
 
   /* ── Custom (keyword-matched) color palette editor ──────────────────────
      A palette here is a { name, colors: {key: hex} } dict. A data column
@@ -699,6 +711,7 @@
         <div class="upload-icon">⬆</div>
         <div class="upload-main">Upload files</div>
         <div class="upload-sub">CSV or XLSX · select multiple, or drag & drop</div>
+        <div class="upload-busy-overlay" id="uploadBusyOverlay"><span class="v4c-spinner v4c-spinner-dark"></span><span id="uploadBusyLabel">Loading…</span></div>
       </div>
       <a class="sample-data-link" href="#" onclick="loadSampleData(); return false;">Or load a sample catalysis dataset →</a>
       <div class="file-list" id="fileList"></div>
@@ -1063,7 +1076,6 @@
     <div class="plot-toolbar" id="plotToolbar">
       <span id="plotTitleText" class="plot-title-text" style="display:none;"></span>
       <span id="plotStats" class="plot-stats"></span>
-      <button class="bar-warn-toggle" id="barWarnToggle" onclick="toggleBarWarnPanel()" style="display:none;" title="Show data-quality checks for this plot"><span>⚠</span><span id="barWarnToggleLabel">0 checks</span></button>
       <button class="filter-btn" id="filterBtn" onclick="toggleFilterPanel()">⊘ Filter <span class="filter-count" id="filterCount">0</span></button>
       <button class="calc-btn" id="calcBtn" onclick="toggleCalcPanel()">ƒ Calculator</button>
       <button class="colors-btn" id="colorsBtn" onclick="toggleColorsPanel()">🎨 Colors</button>
@@ -1182,6 +1194,9 @@
         </span>
         <button class="stats-close-btn" onclick="toggleColorsPanel()" title="Close">✕</button>
       </div>
+      <div class="palette-howto-row">
+        <button class="palette-howto-link" onclick="downloadPaletteHowTo()" title="Download a short how-to guide (with a fill-in example and a list of 148 color names) for building your own color palette template">ⓘ How to create your own color palette</button>
+      </div>
       <div id="colorsUnmatchedArea"></div>
       <div id="colorsListArea" style="max-height:320px; overflow-y:auto; padding:6px 20px;"></div>
       <div class="filter-footer">
@@ -1213,7 +1228,6 @@
       </div>
     </div>
 
-    <div class="bar-warnings" id="barWarnings" style="display:none;"></div>
     <div class="bar-warnings" id="distWarnings" style="display:none;"></div>
 
     <div class="viz-plot-area" style="position:relative;">
@@ -1320,15 +1334,40 @@ function setupUpload() {
   input.addEventListener('change', () => { handleFiles(input.files); input.value = ''; });
 }
 
+// Busy indicator for the file-drop/upload step: parsing a large CSV/XLSX
+// can take a noticeable moment with otherwise zero visual feedback (the
+// file just silently appears in the list once done). Tracks a count rather
+// than a flag since multiple files can be dropped/selected at once — the
+// overlay stays up until every one has finished (success or failure).
+let uploadPendingCount = 0;
+function showUploadBusy() {
+  uploadPendingCount++;
+  document.getElementById('uploadZone').classList.add('busy');
+  document.getElementById('uploadBusyOverlay').classList.add('visible');
+  document.getElementById('uploadBusyLabel').textContent = uploadPendingCount > 1 ? `Loading ${uploadPendingCount} files…` : 'Loading…';
+}
+function hideUploadBusy() {
+  uploadPendingCount = Math.max(0, uploadPendingCount - 1);
+  if (uploadPendingCount === 0) {
+    document.getElementById('uploadZone').classList.remove('busy');
+    document.getElementById('uploadBusyOverlay').classList.remove('visible');
+  } else {
+    document.getElementById('uploadBusyLabel').textContent = `Loading ${uploadPendingCount} files…`;
+  }
+}
+
 function handleFiles(fileListObj) {
   Array.from(fileListObj).forEach(file => {
     const ext = file.name.split('.').pop().toLowerCase();
     if (ext === 'csv') {
+      showUploadBusy();
       Papa.parse(file, {
         header: true, skipEmptyLines: true, dynamicTyping: false,
-        complete: result => addDataset(file.name, result.data)
+        complete: result => { addDataset(file.name, result.data); hideUploadBusy(); },
+        error: err => { hideUploadBusy(); alert('Could not parse ' + file.name + ': ' + err.message); }
       });
     } else if (ext === 'xlsx' || ext === 'xls') {
+      showUploadBusy();
       const reader = new FileReader();
       reader.onload = e => {
         try {
@@ -1338,8 +1377,11 @@ function handleFiles(fileListObj) {
           addDataset(file.name, data);
         } catch (err) {
           alert('Could not parse ' + file.name + ': ' + err.message);
+        } finally {
+          hideUploadBusy();
         }
       };
+      reader.onerror = () => { hideUploadBusy(); alert('Could not read ' + file.name + '.'); };
       reader.readAsArrayBuffer(file);
     } else {
       alert('Unsupported format: ' + file.name);
@@ -1595,12 +1637,9 @@ let exportState = { exportedBy: '' };
 
 // bar plot config: xCol = bar category, splitCols = optional secondary
 // clustering columns (0+), stackCols = numeric columns stacked per bar,
-// agg = 'mean'|'median', dismissedWarnings = sanity-check keys the user
-// has acknowledged for this dataset (persists across replots).
-let barState = { xCol: '', splitCols: [], stackCols: [], agg: 'mean', dismissedWarnings: new Set() };
+// agg = 'mean'|'median'.
+let barState = { xCol: '', splitCols: [], stackCols: [], agg: 'mean' };
 let distState = { valueCols: [], groupCol: '', style: 'box' };
-let barWarnUI = { expanded: false, panelOpen: false };
-const BAR_WARN_CAP = 4;
 // Bar plot: single optional overlay axis (right side) — see renderBarPlot().
 // mode: 'box' | 'violin' | 'mean' | 'median' | 'points'. color: a fixed hex
 // for the whole overlay axis (like each extra axis's own color swatch,
@@ -1715,9 +1754,7 @@ function confirmAndVisualizeImpl() {
   filterState.activeFilters = {};
   calcState.descriptors = [];
   calcState.open = false;
-  barState = { xCol: '', splitCols: [], stackCols: [], agg: 'mean', dismissedWarnings: new Set() };
-  barWarnUI.expanded = false;
-  barWarnUI.panelOpen = false;
+  barState = { xCol: '', splitCols: [], stackCols: [], agg: 'mean' };
   barOverlayState = { column: '', mode: 'mean', showError: true, showPoints: true, color: '' };
   barOverlayUI.expanded = false;
   document.getElementById('barOverlayPanel').style.display = 'none';
@@ -1751,7 +1788,6 @@ function confirmAndVisualizeImpl() {
   document.getElementById('colorsPaletteSelect').value = colorState.palette;
   document.getElementById('shareDropdown').classList.remove('open');
   document.getElementById('sharedSessionBanner').style.display = 'none';
-  document.getElementById('barWarnings').style.display = 'none';
   document.getElementById('distWarnings').style.display = 'none';
   document.querySelectorAll('.toggle-btn[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === 'scatter'));
   document.querySelectorAll('.toggle-btn[data-agg]').forEach(b => b.classList.toggle('active', b.dataset.agg === 'mean'));
@@ -2855,8 +2891,6 @@ function buildBarControls() {
 
   stackListEl.scrollTop = stackScroll;
   splitListEl.scrollTop = splitScroll;
-  barWarnUI.expanded = false;
-  barWarnUI.panelOpen = false;
 
   // Overlay axis column: numeric, excludes X and Split by (same reasoning
   // as stack columns) but may overlap with a stack column — overlaying the
@@ -3635,6 +3669,24 @@ function guessPaletteTemplateKeys() {
   return keys;
 }
 
+// Base64-encoded .xlsx — the color-palette "how to" guide (3 sheets: How to,
+// Example, Color names). Embedded as a static asset so the download exactly
+// matches the reviewed/approved file, rather than being rebuilt at runtime.
+const PALETTE_HOWTO_XLSX_B64 = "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";
+
+function downloadPaletteHowTo() {
+  const bin = atob(PALETTE_HOWTO_XLSX_B64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'how_to_create_your_own_color_palette.xlsx';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function downloadPaletteTemplate() {
   const keys = guessPaletteTemplateKeys();
   const rows = (keys.length ? keys : ['ethanol', 'CO2', 'propane']).map(k => [k, '']);
@@ -3822,7 +3874,6 @@ function renderPlot() {
 }
 
 function renderPlotImpl() {
-  document.getElementById('barWarnings').style.display = 'none';
   document.getElementById('distWarnings').style.display = 'none';
   document.getElementById('emptyState').classList.remove('report-error-state');
   if (state.plotType === 'bar') { renderBarPlot(); return; }
@@ -4294,14 +4345,7 @@ function renderDistPlot() {
   document.getElementById('figureExportBtn').disabled = false;
 }
 
-// ── Bar plot rendering + sanity checks ───────────────────────────────────
-// Columns treated as "condition-like" for the heterogeneity check: not used
-// as X/split/stack, not the monotonic index role, low absolute cardinality
-// (a handful of discrete set points — the classic signature of a condition
-// variable like temperature or pressure), and not a replicate/run/id column
-// (those are *expected* to take a different value on every row).
-const REPLICATE_NAME_RE = /replicate|\brep\b|rep_?no|rep_?id|\brun\b|trial|\bid\b|\bindex\b/i;
-
+// ── Bar plot rendering ────────────────────────────────────────────────────
 // Shared by the bar-plot renderer and the figure-export builder so the two
 // can never disagree on how mean/median/std are computed.
 function aggregateValues(vals, agg) {
@@ -4344,7 +4388,6 @@ function renderBarPlot() {
       emptyEl.querySelector('.empty-sub').textContent = `X is set to "${xCol}" — now pick one or more numeric columns to stack on top of each other.`;
     }
     chartEl.style.display = 'none';
-    document.getElementById('barWarnings').style.display = 'none';
     titleEl.style.display = 'none';
     statsEl.textContent = '';
     state.lastPlot = null;
@@ -4365,38 +4408,16 @@ function renderBarPlot() {
     groups.get(key).rows.push(row);
   });
 
-  // 2. hidden condition-variation check
-  const usedCols = new Set([xCol, ...splitCols, ...stackCols].filter(Boolean));
-  const conditionCols = state.columns.filter(c =>
-    !usedCols.has(c.name) && c.role !== 'index' && c.uniqueCount <= 15 && !REPLICATE_NAME_RE.test(c.name)
-  );
-  const heteroByCol = new Map();
-  groups.forEach(g => {
-    conditionCols.forEach(col => {
-      const vals = [...new Set(g.rows.map(r => r[col.name]).filter(v => v !== '' && v !== undefined && v !== null).map(String))];
-      if (vals.length > 1) {
-        const label = g.splitVal !== null ? `${g.xVal} / ${g.splitVal}` : g.xVal;
-        if (!heteroByCol.has(col.name)) heteroByCol.set(col.name, []);
-        heteroByCol.get(col.name).push({ group: label, values: vals });
-      }
-    });
-  });
-
-  // 3. per-group aggregation + missing/negative detection
-  const negativeCols = new Set();
-  const missByCol = new Map();
+  // 2. per-group aggregation (value/std/n per stacked segment — used both
+  // to draw the bars and as the exported per-segment row data)
   const groupAgg = new Map();
   groups.forEach((g, key) => {
     const segs = {};
     let total = 0;
     stackCols.forEach(col => {
       const vals = g.rows.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
-      vals.forEach(v => { if (v < 0) negativeCols.add(col); });
       if (vals.length === 0) {
         segs[col] = { value: 0, std: 0, n: 0, missing: true };
-        const label = g.splitVal !== null ? `${g.xVal} / ${g.splitVal}` : g.xVal;
-        if (!missByCol.has(col)) missByCol.set(col, []);
-        missByCol.get(col).push(label);
       } else {
         const { value, std } = aggregateValues(vals, agg);
         segs[col] = { value, std, n: vals.length, missing: false };
@@ -4416,57 +4437,7 @@ function renderBarPlot() {
     groupAgg.set(key, { xVal: g.xVal, splitVal: g.splitVal, segs, total, totalStd, rowCount: g.rows.length });
   });
 
-  // 4. replicate imbalance
-  const counts = [...groupAgg.values()].map(g => g.rowCount);
-  const minN = Math.min(...counts), maxN = Math.max(...counts);
-  const imbalanced = counts.length > 1 && (maxN >= 3 && (minN === 1 || maxN / minN >= 3));
-
-  // 5. percent-like sum check (heuristic: values mostly within 0-105 and not
-  // simple 0-1 fractions)
-  const allVals = [];
-  rawData.forEach(r => stackCols.forEach(col => { const v = parseFloat(r[col]); if (!isNaN(v)) allVals.push(v); }));
-  const looksPercent = allVals.length > 0 && Math.max(...allVals) > 1 && allVals.every(v => v <= 105);
-  const sumIssues = [];
-  if (looksPercent) {
-    groupAgg.forEach(g => {
-      if (g.total > 105 || (stackCols.length > 1 && g.total < 40)) {
-        const label = g.splitVal !== null ? `${g.xVal} / ${g.splitVal}` : g.xVal;
-        sumIssues.push({ group: label, total: g.total });
-      }
-    });
-  }
-
-  // 6. build sanity-check messages, each with a stable key so a single
-  // issue can be dismissed and stay dismissed across replots
-  const allIssues = [];
-  heteroByCol.forEach((list, col) => {
-    const examples = list.slice(0, 3).map(h => `${h.group} (${h.values.slice(0, 3).join(', ')}${h.values.length > 3 ? '…' : ''})`).join('; ');
-    const more = list.length > 3 ? ` +${list.length - 3} more` : '';
-    allIssues.push({ key: `hetero:${col}`, level: 'warn', text: `<code>${escapeHtml(col)}</code> varies within ${list.length} bar${list.length > 1 ? 's' : ''} that aren't split on it — e.g. ${examples}${more}. Add it as "Split by", or filter to one value, before trusting this chart.` });
-  });
-  missByCol.forEach((groupsList, col) => {
-    allIssues.push({ key: `missing:${col}`, level: 'warn', text: `<code>${escapeHtml(col)}</code> has no data for ${groupsList.length} bar${groupsList.length > 1 ? 's' : ''} (${groupsList.slice(0, 4).join(', ')}${groupsList.length > 4 ? '…' : ''}) — shown as zero height, not a true zero.` });
-  });
-  if (negativeCols.size > 0) {
-    allIssues.push({ key: 'negative', level: 'warn', text: `Negative values found in ${[...negativeCols].map(c => `<code>${escapeHtml(c)}</code>`).join(', ')} — stacking positive and negative values in the same bar can be visually misleading.` });
-  }
-  if (imbalanced) {
-    allIssues.push({ key: 'imbalance', level: 'warn', text: `Replicate counts range from n=${minN} to n=${maxN} across bars — bars built from fewer replicates carry less confidence even though they're drawn the same way.` });
-  }
-  if (sumIssues.length > 0) {
-    const severe = sumIssues.some(s => s.total > 130 || s.total < 20);
-    const examples = sumIssues.slice(0, 4).map(s => `${s.group}: ${s.total.toFixed(1)}%`).join(', ');
-    const more = sumIssues.length > 4 ? ` +${sumIssues.length - 4} more` : '';
-    allIssues.push({ key: 'sum', level: severe ? 'error' : 'warn', text: `Stack totals deviate from 100% for ${sumIssues.length} bar${sumIssues.length > 1 ? 's' : ''} (values look like percentages): ${examples}${more}. Check whether all components are included, or whether values are already normalized.` });
-  }
-
-  const dismissedCount = allIssues.filter(i => barState.dismissedWarnings.has(i.key)).length;
-  const visibleIssues = allIssues
-    .filter(i => !barState.dismissedWarnings.has(i.key))
-    .sort((a, b) => (a.level === 'error' ? 0 : 1) - (b.level === 'error' ? 0 : 1));
-  renderBarWarnings(visibleIssues, dismissedCount);
-
-  // 7. sort groups + build traces
+  // 3. sort groups + build traces
   const sortedKeys = [...groupAgg.keys()].sort((ka, kb) => {
     const a = groupAgg.get(ka), b = groupAgg.get(kb);
     if (a.xVal !== b.xVal) return a.xVal.localeCompare(b.xVal, undefined, { numeric: true });
@@ -4662,8 +4633,6 @@ function renderBarPlot() {
     type: 'bar',
     xCol, splitCols: [...splitCols], stackCols: [...stackCols], aggregate: agg,
     showErrorBars: showError,
-    dismissedWarnings: [...barState.dismissedWarnings],
-    unresolvedWarnings: visibleIssues.map(i => i.text.replace(/<[^>]+>/g, '')),
     rows: sortedKeys.flatMap(k => {
       const g = groupAgg.get(k);
       return stackCols.map(col => ({
@@ -4687,72 +4656,6 @@ function renderBarPlot() {
     } : null
   };
   document.getElementById('figureExportBtn').disabled = false;
-}
-
-// ── Bar-plot warning panel: collapsed by default behind one small toggle
-// in the toolbar (#barWarnToggle) — the detailed list (which still caps how
-// many checks are shown at once, lets the user dismiss ones they've already
-// accounted for, and offers a reset link) only takes up space once the user
-// actually clicks it. ──────────────────────────────────────────────────────
-function toggleBarWarnPanel() {
-  barWarnUI.panelOpen = !barWarnUI.panelOpen;
-  renderPlot();
-}
-
-function renderBarWarnings(issues, dismissedCount) {
-  const box = document.getElementById('barWarnings');
-  const toggle = document.getElementById('barWarnToggle');
-
-  if (issues.length === 0 && dismissedCount === 0) {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    toggle.style.display = 'none';
-    return;
-  }
-
-  const toggleCount = issues.length || dismissedCount;
-  toggle.style.display = 'flex';
-  toggle.classList.toggle('has-errors', issues.some(i => i.level === 'error'));
-  document.getElementById('barWarnToggleLabel').textContent = `${toggleCount} check${toggleCount === 1 ? '' : 's'}`;
-  toggle.title = barWarnUI.panelOpen ? 'Hide data-quality checks for this plot' : 'Show data-quality checks for this plot';
-
-  if (!barWarnUI.panelOpen) {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    return;
-  }
-
-  box.style.display = 'flex';
-  if (issues.length === 0) {
-    box.innerHTML = `<div class="strategy-hint">${dismissedCount} check${dismissedCount > 1 ? 's' : ''} dismissed for this dataset. <a href="#" onclick="resetBarWarnings(); return false;" style="color:var(--accent);">Reset</a></div>`;
-    return;
-  }
-  const shown = barWarnUI.expanded ? issues : issues.slice(0, BAR_WARN_CAP);
-  const hiddenCount = issues.length - shown.length;
-  let html = shown.map(i => `
-    <div class="${i.level === 'error' ? 'error-box' : 'warn-box'}" style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
-      <span>${i.level === 'error' ? '⛔' : '⚠'} ${i.text}</span>
-      <button onclick="dismissBarWarning('${i.key.replace(/'/g, "\\'")}')" title="Dismiss — I've accounted for this" style="flex-shrink:0; background:none; border:none; cursor:pointer; font-size:13px; color:inherit; opacity:.55; line-height:1; padding:2px;">✕</button>
-    </div>`).join('');
-  if (hiddenCount > 0) {
-    html += `<div class="strategy-hint"><a href="#" onclick="barWarnUI.expanded=true; renderPlot(); return false;" style="color:var(--accent);">Show ${hiddenCount} more check${hiddenCount > 1 ? 's' : ''}</a></div>`;
-  } else if (barWarnUI.expanded && issues.length > BAR_WARN_CAP) {
-    html += `<div class="strategy-hint"><a href="#" onclick="barWarnUI.expanded=false; renderPlot(); return false;" style="color:var(--accent);">Show fewer</a></div>`;
-  }
-  if (dismissedCount > 0) {
-    html += `<div class="strategy-hint">${dismissedCount} more dismissed. <a href="#" onclick="resetBarWarnings(); return false;" style="color:var(--accent);">Reset</a></div>`;
-  }
-  box.innerHTML = html;
-}
-
-function dismissBarWarning(key) {
-  barState.dismissedWarnings.add(key);
-  renderPlot();
-}
-
-function resetBarWarnings() {
-  barState.dismissedWarnings.clear();
-  renderPlot();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4848,7 +4751,6 @@ function buildExportMetadata() {
     ? {
         plot_type: 'bar', x: lp.xCol, split_by: lp.splitCols, stack_columns: lp.stackCols,
         aggregate: lp.aggregate, show_error_bars: lp.showErrorBars,
-        dismissed_warnings: lp.dismissedWarnings, unresolved_warnings_at_export: lp.unresolvedWarnings,
         overlay_axis: lp.overlay || null
       }
     : lp.type === 'distribution'
@@ -5203,7 +5105,6 @@ function buildShareSnapshot() {
     calcState: { descriptors: calcState.descriptors },
     barState: {
       xCol: barState.xCol, splitCols: barState.splitCols, stackCols: barState.stackCols, agg: barState.agg,
-      dismissedWarnings: [...barState.dismissedWarnings],
       showErrorBars: document.getElementById('barShowError').checked
     },
     barOverlayState: {
@@ -5379,8 +5280,6 @@ function restoreSharedSession(snapshot) {
   calcState.descriptors = (snapshot.calcState && snapshot.calcState.descriptors) || [];
 
   barState = Object.assign({ xCol: '', splitCols: [], stackCols: [], agg: 'mean' }, snapshot.barState || {});
-  barState.dismissedWarnings = new Set((snapshot.barState && snapshot.barState.dismissedWarnings) || []);
-  barWarnUI = { expanded: false, panelOpen: false };
 
   // Older shared snapshots predate the overlay axis — default to "off".
   barOverlayState = Object.assign({ column: '', mode: 'mean', showError: true, showPoints: true, color: '' }, snapshot.barOverlayState || {});
@@ -5424,7 +5323,6 @@ function restoreSharedSession(snapshot) {
   const statsPanelEl = document.getElementById('statsPanel'); if (statsPanelEl) statsPanelEl.classList.remove('open');
   document.getElementById('advAxesPanel').style.display = 'none';
   document.getElementById('advAxesCaret').style.transform = 'none';
-  document.getElementById('barWarnings').style.display = 'none';
   document.getElementById('distWarnings').style.display = 'none';
   // Defensive reset: a shared file generated before this fix (or any future
   // regression of the same kind) can arrive with shareGenerateBtn frozen in
@@ -5714,7 +5612,6 @@ function validateReportRecipe(recipe) {
 }
 
 function showReportSlotError(slot) {
-  document.getElementById('barWarnings').style.display = 'none';
   document.getElementById('distWarnings').style.display = 'none';
   document.getElementById('plotly-chart').style.display = 'none';
   const empty = document.getElementById('emptyState');
@@ -5758,7 +5655,6 @@ function applyReportSlot(index) {
 
   if (state.plotType === 'bar') {
     barState = Object.assign({ xCol: '', splitCols: [], stackCols: [], agg: 'mean' }, recipe.barState || {});
-    barState.dismissedWarnings = new Set();
     barOverlayState = Object.assign({ column: '', mode: 'mean', showError: true, showPoints: true, color: '' }, recipe.barOverlayState || {});
   } else if (state.plotType === 'distribution') {
     distState = Object.assign({ valueCols: [], groupCol: '', style: 'box' }, recipe.distState || {});
